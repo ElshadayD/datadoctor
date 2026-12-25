@@ -1,7 +1,7 @@
 # DataDoctor
 Dataset health checker: FastAPI + React.
 
-## Run locally (Python 3.10+, Node 18+)
+## Run locally (Python 3.10+)
 Terminal 1:
 
     cd backend
