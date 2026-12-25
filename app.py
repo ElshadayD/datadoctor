@@ -1,5 +1,5 @@
-"""DataDoctor: dataset health checker. Run: python app.py"""
-import csv, io, sys, warnings
+"""DataDoctor: a guided dataset health check. Run: python app.py"""
+import csv, io, sys
 from html import escape
 
 import matplotlib
@@ -11,37 +11,29 @@ import plotly.express as px
 import seaborn as sns
 import streamlit as st
 
+THEME = {"theme.base": "light", "theme.primaryColor": "#1D4ED8", "theme.backgroundColor": "#F8FAFC",
+         "theme.secondaryBackgroundColor": "#FFFFFF", "theme.textColor": "#111827"}
 if __name__ == "__main__" and not st.runtime.exists():
     from streamlit.web import cli
-    sys.argv = ["streamlit", "run", __file__, "--server.address=localhost", "--theme.base=light", "--theme.primaryColor=#5B4BE8",
+    sys.argv = ["streamlit", "run", __file__, "--server.address=localhost",
                 "--client.toolbarMode=minimal", "--browser.gatherUsageStats=false"]
+    sys.argv += [f"--{k}={v}" for k, v in THEME.items()]
     sys.exit(cli.main())
 
-st.set_page_config(page_title="DataDoctor", page_icon="🩺", layout="wide")
-INK, VIOLET, MINT, AMBER, ROSE = "#17153B", "#5B4BE8", "#10B981", "#F59E0B", "#F43F5E"
-st.markdown(f"""<style>
-#MainMenu, footer, [data-testid="stDecoration"], [data-testid="stStatusWidget"], .stDeployButton {{display:none}}
-[data-testid="stHeader"] {{background:transparent}}
-.stApp {{background:#F5F6FC; color:{INK}; font-family:"Avenir Next","Segoe UI",system-ui,sans-serif}}
-.block-container {{max-width:1200px; padding-top:2.5rem}}
-[data-testid="stSidebar"] {{background:{INK}}}
-[data-testid="stSidebar"] :is(h1,h2,p,label,span) {{color:#EDECFF}}
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {{background:#26235A}}
-[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button * {{color:{INK}}}
-[data-testid="stSidebar"] [data-baseweb="select"] * {{color:{INK}}}
-[data-testid="stSidebar"] [role="radiogroup"] label {{width:100%; padding:9px 14px; border-radius:10px}}
-[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {{background:{VIOLET}}}
-[data-testid="stSidebar"] [role="radiogroup"] label > div:first-child:not(:only-child) {{display:none}}
-.hero {{display:flex; gap:28px; align-items:center; flex-wrap:wrap; padding:28px; border-radius:24px;
- background:linear-gradient(120deg,{INK},#3B2F9E); color:white; margin-bottom:18px}}
-.hero h1,.hero p {{color:white; margin:0; padding:0}}
-.ring {{width:132px; height:132px; border-radius:50%; display:grid; place-items:center}}
-.ring div {{width:104px; height:104px; border-radius:50%; background:{INK}; display:grid; place-items:center;
- font-size:38px; font-weight:700}}
-.cards {{display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; margin-bottom:18px}}
-.card,.find {{background:white; border-radius:16px; padding:16px 18px; box-shadow:0 6px 20px #17153B0d}}
-.card small {{color:#6B6994}} .card b {{display:block; font-size:28px}}
-.find {{border-left:6px solid; margin-bottom:10px}}
+st.set_page_config(page_title="DataDoctor", page_icon="🩺", layout="centered")
+if st.get_option("theme.base") != "light":  # also covers "streamlit run app.py"
+    for key, value in THEME.items():
+        st._config.set_option(key, value)
+    st.rerun()
+
+st.markdown("""<style>
+#MainMenu, footer, .stDeployButton, [data-testid="stDecoration"] {display:none}
+[data-testid="stHeader"] {background:transparent}
+.block-container {max-width:860px; padding-top:2rem}
+button[kind="primary"], button[kind="primary"] * {color:#FFFFFF !important}
+.box {background:#FFFFFF; color:#111827; border:1px solid #D1D5DB; border-left:8px solid;
+      border-radius:12px; padding:14px 18px; margin:8px 0}
+.big {font-size:44px; font-weight:800}
 </style>""", unsafe_allow_html=True)
 
 
@@ -112,11 +104,11 @@ def analyze(df, threshold):
             add("High", f"{r.column} is empty", "Drop it, or check the export that produced it.")
         elif r.missing:
             add("High" if r.missing_pct >= 30 else "Medium", f"{r.column}: {r.missing_pct}% missing",
-                "Find out why it is missing before choosing to impute or drop.")
+                "Some cells are blank. Find out why, then fill them in or remove those rows in step 4.")
         if constant[r.Index]:
-            add("Medium", f"{r.column} has one value", "It carries no information for modelling.")
+            add("Medium", f"{r.column} has one value", "Every row is the same, so this column tells you nothing.")
         if rows > 20 and r.unique == rows and r.column not in nums:
-            add("Info", f"{r.column} looks like an identifier", "Leave it out of model features.")
+            add("Info", f"{r.column} looks like an identifier", "Every row is different, like an ID number. Keep it for reference only.")
 
     bad_format = set()
     for c in text_cols(df):
@@ -125,15 +117,15 @@ def analyze(df, threshold):
             continue
         if as_number(s) is not None:
             bad_format.add(c)
-            add("Medium", f"{c}: numbers stored as text", "Use Fix numeric text on the export page.")
+            add("Medium", f"{c}: numbers stored as text", "Tick Turn text into numbers in step 4.")
         elif s.str.match(r"^\s*\d{1,4}[-/]\d{1,2}[-/]\d{1,4}").mean() >= 0.9:
-            add("Info", f"{c}: dates stored as text", "Parse with an explicit day/month format.")
+            add("Info", f"{c}: dates stored as text", "Check the day and month order before using these dates.")
         if (s != s.str.strip()).any():
             bad_format.add(c)
-            add("Low", f"{c}: stray spaces", "Trim whitespace on the export page.")
+            add("Low", f"{c}: stray spaces", "Remove them in step 4.")
         if s.str.strip().str.lower().nunique() < s.str.strip().nunique():
             bad_format.add(c)
-            add("Medium", f"{c}: inconsistent capitalisation", "Standardise the category labels.")
+            add("Medium", f"{c}: inconsistent capitalisation", "The same word is written in different ways. Make the spelling match.")
         share = s.value_counts(normalize=True)
         if 1 < len(share) <= 20 and share.iloc[0] >= 0.9:
             add("Low", f"{c}: heavily imbalanced", "One category covers at least 90% of values.")
@@ -153,9 +145,9 @@ def analyze(df, threshold):
                       "max": s.max(), "skew": s.skew(), "kurtosis": s.kurt(), "lower": lo, "upper": hi,
                       "iqr_outliers": int(mask.sum()), "robust_z_outliers": robust})
         if mask.any():
-            add("Low", f"{c}: {int(mask.sum())} IQR outliers", "Verify them. They may be genuine.")
+            add("Low", f"{c}: {int(mask.sum())} unusual values", "Far higher or lower than the rest. Check they are correct.")
         if abs(s.skew()) > 2:
-            add("Info", f"{c} is strongly skewed", "Consider a log or power transform.")
+            add("Info", f"{c} is very uneven", "A few values are much larger or smaller than most.")
     stats = pd.DataFrame(stats, columns=["column", "mean", "median", "std", "min", "max", "skew",
                                          "kurtosis", "lower", "upper", "iqr_outliers",
                                          "robust_z_outliers"])
@@ -165,10 +157,10 @@ def analyze(df, threshold):
     pairs = [(a, b, pearson.loc[a, b]) for i, a in enumerate(usable) for b in usable[i + 1:]
              if abs(pearson.loc[a, b]) >= threshold]
     for a, b, r in pairs:
-        add("Medium", f"{a} and {b} are highly correlated (r = {r:.2f})", "Consider keeping only one.")
+        add("Medium", f"{a} and {b} move almost together", "They may repeat the same information.")
     dups = int(df.duplicated().sum())
     if dups:
-        add("High", f"{dups} duplicate rows", "Remove them unless repeats are expected.")
+        add("High", f"{dups} duplicate rows", "These rows appear more than once. Remove them in step 4 if that is a mistake.")
 
     multi = []
     X = df[usable].dropna().astype(float)
@@ -182,10 +174,10 @@ def analyze(df, threshold):
     values = max(int(df[nums].count().sum()), 1)
     rules = [("Missing cells", info["missing"].sum() / max(df.size, 1), 1, 35),
              ("Duplicate rows", dups / max(rows, 1), 1, 20),
-             ("IQR outliers", stats["iqr_outliers"].sum() / values, 1, 15),
+             ("Unusual values", stats["iqr_outliers"].sum() / values, 1, 15),
              ("Empty or constant columns", (empty | constant).sum() / ncol, .5, 10),
-             ("Redundant columns", len({p[1] for p in pairs}) / ncol, .25, 10),
-             ("Format problems", len(bad_format) / ncol, .25, 10)]
+             ("Repeated information", len({p[1] for p in pairs}) / ncol, .25, 10),
+             ("Messy formatting", len(bad_format) / ncol, .25, 10)]
     score_table = pd.DataFrame([(n, round(r * 100, 2), w, cap, round(min(cap, r * 100 * w), 2))
                                 for n, r, w, cap in rules],
                                columns=["rule", "rate_pct", "weight", "cap", "penalty"])
@@ -195,17 +187,9 @@ def analyze(df, threshold):
     return info, stats, masks, pearson, findings, multi, score_table, score, dups
 
 
-def cramers_v(df, cols):
-    out = pd.DataFrame(np.eye(len(cols)), index=cols, columns=cols)
-    for i, a in enumerate(cols):
-        for b in cols[i + 1:]:
-            t = pd.crosstab(df[a], df[b]).to_numpy(float)
-            v = np.nan
-            if min(t.shape) > 1:
-                e = np.outer(t.sum(1), t.sum(0)) / t.sum()
-                v = np.sqrt(((t - e) ** 2 / e).sum() / (t.sum() * (min(t.shape) - 1)))
-            out.loc[a, b] = out.loc[b, a] = v
-    return out
+def box(title, text, color="#1D4ED8", big=""):
+    st.markdown(f'<div class="box" style="border-left-color:{color}"><div class="big">{big}</div>'
+                f'<b>{escape(title)}</b><br>{escape(text)}</div>', unsafe_allow_html=True)
 
 
 def table(df):
@@ -215,155 +199,166 @@ def table(df):
     st.dataframe(view)
 
 
-def chart(fig, height=360):
-    fig.update_layout(height=height, template="plotly_white", margin=dict(l=10, r=10, t=45, b=10),
-                      paper_bgcolor="white", font_color=INK)
+def chart(fig):
+    fig.update_layout(template="plotly_white", paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF",
+                      font_color="#111827", margin=dict(l=10, r=10, t=50, b=10))
     st.plotly_chart(fig, theme=None)
 
 
-def cards(items):
-    st.markdown('<div class="cards">' + "".join(
-        f'<div class="card"><small>{k}</small><b>{v}</b></div>' for k, v in items) + "</div>",
-        unsafe_allow_html=True)
+def go(step):
+    st.session_state["step"] = step
 
 
-def sample():
-    g = np.random.default_rng(7)
-    n = 300
-    age = g.integers(18, 70, n)
-    df = pd.DataFrame({"id": [f"P{i:04}" for i in range(n)], "age": age,
-                       "income": g.lognormal(9, .7, n).round(),
-                       "experience": age - 18 + g.normal(0, 2, n).round(),
-                       "city": g.choice(["Adama", "adama", "Hawassa", "Mekelle "], n),
-                       "country": "Ethiopia"})
-    df.loc[g.choice(n, 40, replace=False), "income"] = np.nan
-    return pd.concat([df, df.head(8)]).to_csv(index=False).encode()
+def start_over():
+    st.session_state.clear()
 
 
-# ---------- Interface ----------
-st.sidebar.title("🩺 DataDoctor")
-up = st.sidebar.file_uploader("Upload CSV or Excel", type=["csv", "xlsx", "xls"])
-if up is not None:
-    name, data = up.name, up.getvalue()
-elif "sample" in st.session_state:
-    name, data = st.session_state["sample"]
-else:
-    st.markdown('<div class="hero"><div><h1>Give your dataset a check-up</h1><p>Upload a CSV or Excel '
-                'file in the sidebar. Everything is analysed on the machine running this app.</p></div></div>',
-                unsafe_allow_html=True)
-    st.button("Try it with sample data", type="primary",
-              on_click=lambda: st.session_state.update(sample=("sample.csv", sample())))
+STEPS = ["1. Upload", "2. Health check", "3. Explore", "4. Fix and download"]
+step = st.session_state.get("step", 0)
+has_file = "file" in st.session_state
+st.title("🩺 DataDoctor")
+st.write("Find problems in your spreadsheet and fix them, one step at a time.")
+for i, (col, label) in enumerate(zip(st.columns(4), STEPS)):
+    col.button(label, key=f"nav{i}", on_click=go, args=(i,), disabled=i > 0 and not has_file,
+               type="primary" if i == step else "secondary")
+st.progress((step + 1) / 4)
+
+if step == 0:
+    st.header("Choose your file")
+    st.write("Pick an Excel or CSV file. The first row should contain the column names. "
+             "Your original file is never changed.")
+    up = st.file_uploader("Drag a file here or browse", type=["csv", "xlsx", "xls"])
+    if up is not None:
+        new = (up.name, up.getvalue())
+        if st.session_state.get("file") != new:
+            st.session_state["file"] = new
+            st.rerun()  # unlocks the step buttons straight away
+    if "file" in st.session_state:
+        box("File ready", st.session_state["file"][0], "#15803D")
+        st.button("Check my data", type="primary", on_click=go, args=(1,))
     st.stop()
+
+name, data = st.session_state["file"]
 try:
     sheet = None
     if not name.lower().endswith(".csv"):
         with pd.ExcelFile(io.BytesIO(data)) as book:
-            sheet = st.sidebar.selectbox("Worksheet", book.sheet_names)
+            sheet = st.selectbox("Which sheet?", book.sheet_names)
     raw = load(name, data, sheet)
     if raw.shape[1] == 0:
         raise ValueError("no columns found")
 except Exception as err:
-    st.error(f"Could not read this file: {err}")
+    st.error(f"This file could not be read. Try saving it again as CSV or Excel. Details: {err}")
+    st.button("Choose another file", on_click=start_over)
     st.stop()
 
-page = st.sidebar.radio("Menu", ["Dashboard", "Findings", "Column explorer", "Relationships",
-                                 "Data preview", "Clean and export"], label_visibility="collapsed")
-threshold = st.sidebar.slider("Correlation alert level", .7, 1.0, .9, .01)
 df = normalize(raw)
-info, stats, masks, pearson, findings, multi, score_table, score, dups = analyze(df, threshold)
-colors = {"High": ROSE, "Medium": AMBER, "Low": VIOLET, "Info": MINT}
+info, stats, masks, corr, findings, _, rules, score, dups = analyze(df, 0.9)
+report = pd.concat([info.assign(section="columns"), stats.assign(section="numbers"),
+                    rules.assign(section="score"),
+                    pd.DataFrame(findings, columns=["importance", "problem", "advice"]).assign(section="problems"),
+                    pd.DataFrame({"section": ["summary"], "score": [score], "repeated_rows": [dups]})])
 
-if page == "Dashboard":
-    tone = MINT if score >= 85 else AMBER if score >= 60 else ROSE
-    verdict = "Healthy" if score >= 85 else "Needs attention" if score >= 60 else "Poor health"
-    st.markdown(f'<div class="hero"><div class="ring" style="background:conic-gradient({tone} {score}%,#ffffff25 0)">'
-                f'<div>{score}</div></div><div><h1>{verdict}</h1><p>{escape(name)}: quality score out of 100, '
-                f'with {len(findings)} findings.</p></div></div>', unsafe_allow_html=True)
-    cards([("Rows", f"{len(df):,}"), ("Columns", df.shape[1]), ("Duplicates", dups),
-           ("Missing cells", f"{int(info['missing'].sum()):,}"),
-           ("Memory", f"{raw.memory_usage(deep=True).sum()/1024**2:.2f} MB")])
-    left, right = st.columns(2)
-    with left:
-        chart(px.bar(score_table, x="penalty", y="rule", orientation="h", title="Points lost",
-                     color_discrete_sequence=[VIOLET]))
-    with right:
-        chart(px.bar(info, x="missing_pct", y="column", orientation="h", title="Missing (%)",
-                     color_discrete_sequence=[ROSE]))
-    if len(df):
-        step = max(1, len(df) // 500)
-        chart(px.imshow(df.iloc[::step].isna().astype(int).T, aspect="auto", zmin=0, zmax=1,
-                        color_continuous_scale=["#E8E7FB", ROSE], title="Missing-value map (sampled rows)"))
-    if len(stats):
-        chart(px.bar(stats, x="column", y=["iqr_outliers", "robust_z_outliers"], barmode="group",
-                     title="Outliers by method", color_discrete_sequence=[VIOLET, AMBER]))
-    st.subheader("Columns and scoring rules")
-    table(info)
-    table(score_table)
-
-elif page == "Findings":
-    st.header("What to fix, most urgent first")
+if step == 1:
+    st.header("Your results")
+    if df.empty:
+        box("No data rows", "The file has column names but nothing underneath.", "#B91C1C", "0 / 100")
+    elif score >= 85:
+        box("Good shape", "Only minor checks may be needed.", "#15803D", f"{score} / 100")
+    elif score >= 60:
+        box("Needs some attention", "Read the problems below before using this data.", "#B45309", f"{score} / 100")
+    else:
+        box("Needs a lot of work", "Fix the problems below before using this data.", "#B91C1C", f"{score} / 100")
+    a, b, c, d = st.columns(4)
+    a.metric("Rows", f"{len(df):,}")
+    b.metric("Columns", df.shape[1])
+    c.metric("Blank cells", f"{int(info['missing'].sum()):,}")
+    d.metric("Repeated rows", dups)
+    st.subheader("What we found")
     if not findings:
-        st.success("No problems detected by these checks.")
-    for level, title, advice in findings:
-        st.markdown(f'<div class="find" style="border-color:{colors[level]}"><b>{level}: {escape(title)}</b>'
-                    f'<br>{advice}</div>', unsafe_allow_html=True)
-    if dups:
-        st.subheader("Duplicated rows")
-        table(df[df.duplicated(keep=False)].head(500))
+        st.success("These checks found no problems.")
+    labels = {"High": ("Fix first", "#B91C1C"), "Medium": ("Should check", "#B45309"),
+              "Low": ("Worth a look", "#1D4ED8"), "Info": ("Good to know", "#4B5563")}
+    for i, (level, title, advice) in enumerate(findings):
+        if i == 6:
+            break
+        box(f"{labels[level][0]}: {title}", advice, labels[level][1])
+    if len(findings) > 6:
+        with st.expander(f"Show {len(findings) - 6} more"):
+            for level, title, advice in findings[6:]:
+                box(f"{labels[level][0]}: {title}", advice, labels[level][1])
+    with st.expander("How is the score worked out?"):
+        st.write("Start at 100 and subtract the points lost. Each problem has a maximum.")
+        table(rules.rename(columns={"rule": "problem", "rate_pct": "how common (%)",
+                                    "weight": "points per 1%", "cap": "most lost", "penalty": "points lost"}))
+    with st.expander("Technical details (column types, memory)"):
+        st.write(f"Memory used: {raw.memory_usage(deep=True).sum() / 1024**2:.2f} MB")
+        table(info)
+        table(stats)
+    st.download_button("Download this report", report.to_csv(index=False).encode("utf-8-sig"),
+                       "health_report.csv", "text/csv")
+    st.button("Next: explore the data", type="primary", on_click=go, args=(2,))
 
-elif page == "Column explorer":
-    col = st.selectbox("Column", df.columns)
-    row = info[info["column"] == col].iloc[0]
-    cards([("Type", row["type"]), ("Missing", f"{row['missing_pct']}%"), ("Unique", row["unique"])])
-    if df[col].isna().all():
-        st.info("This column is empty.")
-    elif col in numeric(df):
-        chart(px.histogram(df, x=col, marginal="box", color_discrete_sequence=[VIOLET]), 430)
-        table(stats[stats["column"] == col])
-        st.subheader("Rows with IQR outliers")
-        table(df.loc[masks[col]].head(500))
+elif step == 2:
+    st.header("Look at your data")
+    view = st.radio("What would you like to see?", ["The table", "One column", "Blank cells",
+                    "Unusual values", "Columns that move together"], horizontal=True)
+    if view == "The table":
+        query = st.text_input("Search for a word or number")
+        shown = raw
+        if query:
+            shown = raw[raw.astype(str).apply(lambda s: s.str.contains(query, case=False, regex=False)).any(axis=1)]
+        st.caption(f"{len(shown):,} rows found. Up to 1,000 are shown.")
+        table(shown.head(1000))
+    elif view == "One column":
+        col = st.selectbox("Pick a column", df.columns)
+        if df[col].isna().all():
+            st.info("This column is completely empty.")
+        elif col in numeric(df):
+            st.write("Taller bars mean more rows have values in that range.")
+            chart(px.histogram(df, x=col, color_discrete_sequence=["#1D4ED8"]))
+        else:
+            st.write("The 15 most common entries.")
+            top = df[col].dropna().astype(str).value_counts().head(15)
+            chart(px.bar(x=top.values, y=top.index, orientation="h", labels={"x": "Rows", "y": col},
+                         color_discrete_sequence=["#1D4ED8"]))
+    elif view == "Blank cells":
+        st.write("Longer bars mean more of that column is blank.")
+        chart(px.bar(info, x="missing_pct", y="column", orientation="h", range_x=[0, 100],
+                     labels={"missing_pct": "Blank (%)", "column": ""}, color_discrete_sequence=["#B91C1C"]))
+    elif view == "Unusual values":
+        if not masks:
+            st.info("There are no number columns to check.")
+        else:
+            col = st.selectbox("Pick a number column", list(masks))
+            st.write(f"{len(masks[col])} unusual values. Dots outside the lines are far from the rest. "
+                     "They are not always mistakes.")
+            chart(px.box(df, x=col, color_discrete_sequence=["#1D4ED8"]))
+            table(df.loc[masks[col]].head(500))
+    elif corr.shape[0] < 2:
+        st.info("This needs at least two number columns whose values vary.")
     else:
-        top = df[col].dropna().astype(str).value_counts().head(20).rename_axis("value").reset_index(name="count")
-        chart(px.bar(top, x="count", y="value", orientation="h", color_discrete_sequence=[VIOLET]), 480)
-
-elif page == "Relationships":
-    method = st.radio("Correlation method", ["pearson", "spearman"], horizontal=True)
-    if pearson.shape[0] >= 2:
-        matrix = df[pearson.columns].astype(float).corr(method=method, min_periods=3)
-        chart(px.imshow(matrix, zmin=-1, zmax=1, color_continuous_scale="RdBu_r", text_auto=".2f"), 520)
-    else:
-        st.info("At least two varying numeric columns are needed for correlation.")
-    cats = [c for c in text_cols(df) if 2 <= df[c].nunique() <= 50][:15]
-    if len(cats) >= 2:
-        chart(px.imshow(cramers_v(df, cats), zmin=0, zmax=1, text_auto=".2f",
-                        color_continuous_scale="Purples", title="Category association (Cramér’s V)"), 450)
-    st.subheader("Unusual rows across several columns")
-    st.caption("Mahalanobis distance, approximate 99% cut-off. Assumes roughly normal data.")
-    table(df.loc[multi].head(500)) if multi else st.info("None flagged, or too little data to test.")
-    if pearson.shape[0] >= 2 and st.button("Draw pair plot"):
-        grid = sns.pairplot(df[list(pearson.columns[:5])].astype(float).head(1000), corner=True,
-                            plot_kws={"color": VIOLET}, diag_kws={"color": VIOLET})
-        st.pyplot(grid.figure)
-        plt.close(grid.figure)
-
-elif page == "Data preview":
-    query = st.text_input("Search the original data")
-    view = raw
-    if query:
-        view = raw[raw.astype(str).apply(lambda s: s.str.contains(query, case=False, regex=False)).any(axis=1)]
-    st.caption(f"{len(view):,} matching rows, first 1,000 shown")
-    table(view.head(1000))
+        st.write("Near 1: rise together. Near -1: one rises as the other falls. Near 0: little straight-line link.")
+        fig, ax = plt.subplots(figsize=(8, 6))
+        sns.heatmap(corr.iloc[:12, :12], vmin=-1, vmax=1, cmap="vlag", annot=True, fmt=".2f", ax=ax)
+        fig.tight_layout()
+        st.pyplot(fig)
+        plt.close(fig)
+    st.button("Next: fix the problems", type="primary", on_click=go, args=(3,))
 
 else:
-    st.header("Clean a copy of your data")
-    trim = st.checkbox("Trim spaces and treat blanks and infinity as missing", True)
-    fix = st.checkbox("Fix numeric text (unparseable entries become missing)")
-    drop_dup = st.checkbox("Remove duplicate rows")
-    drop_cols = st.checkbox("Drop empty and constant columns")
-    how = st.selectbox("Missing values", ["Leave as is", "Median or most frequent", "Drop rows"])
-    out = raw.copy()
+    st.header("Fix and download")
+    st.write("Tick what you want changed. This makes a new copy.")
+    trim = st.checkbox("Remove extra spaces", True, help="Also treats empty-looking cells as blank.")
+    drop_dup = st.checkbox(f"Remove repeated rows ({dups} found)")
+    drop_cols = st.checkbox("Remove columns that are empty or always the same")
+    fix = st.checkbox("Turn text into numbers", help="Entries that are not numbers become blank.")
+    how = st.radio("What should happen to blank cells?",
+                   ["Keep them blank", "Fill with a typical value", "Remove those rows"],
+                   captions=["Nothing is changed.", "Middle number, or most common word.",
+                             "Any row with a blank is deleted."])
+    out = normalize(raw) if trim else raw.copy()
     if trim:
-        out = normalize(out)
         for c in text_cols(out):
             out[c] = out[c].map(lambda v: v.strip() if isinstance(v, str) else v)
     if fix:
@@ -371,29 +366,24 @@ else:
             parsed = as_number(out[c])
             if parsed is not None:
                 out[c] = parsed.reindex(out.index)
-    if drop_cols:
-        out = out[[c for c in out if out[c].nunique(dropna=False) > 1 or (len(out) < 2 and out[c].notna().any())]]
+    if drop_cols and len(out) > 1:
+        out = out[[c for c in out if out[c].nunique(dropna=False) > 1]]
     if drop_dup:
         out = out.drop_duplicates()
     filled = [c for c in out if out[c].notna().any()]
-    if how == "Drop rows":
+    if how == "Remove those rows":
         out = out.dropna(subset=filled)
-    elif how != "Leave as is":
+    elif how == "Fill with a typical value":
         for c in filled:
             if out[c].isna().any():
-                value = out[c].median() if c in numeric(out) else out[c].mode().iloc[0]
                 if c in numeric(out):
-                    out[c] = out[c].astype(float)
-                out[c] = out[c].fillna(value)
+                    out[c] = out[c].astype(float).fillna(out[c].median())
+                else:
+                    out[c] = out[c].fillna(out[c].mode().iloc[0])
     if drop_dup:
         out = out.drop_duplicates()
-    cards([("Rows", f"{len(raw):,} → {len(out):,}"), ("Columns", f"{raw.shape[1]} → {out.shape[1]}")])
-    table(out.head(100))
-    st.download_button("Download cleaned data", out.to_csv(index=False).encode("utf-8-sig"),
+    box("Your new copy", f"{len(out):,} rows (was {len(raw):,}) and {out.shape[1]} columns (was {raw.shape[1]}).", "#15803D")
+    table(out.head(50))
+    st.download_button("Download cleaned file", out.to_csv(index=False).encode("utf-8-sig"),
                        "cleaned_data.csv", "text/csv", type="primary")
-    report = pd.concat([info.assign(section="columns"), stats.assign(section="numeric"),
-                        score_table.assign(section="score"),
-                        pd.DataFrame(findings, columns=["severity", "finding", "advice"]).assign(section="findings"),
-                        pd.DataFrame({"section": ["summary"], "score": [score], "duplicates": [dups]})])
-    st.download_button("Download quality report", report.to_csv(index=False).encode("utf-8-sig"),
-                       "quality_report.csv", "text/csv")
+    st.button("Start over with another file", on_click=start_over)

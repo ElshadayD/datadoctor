@@ -1,13 +1,6 @@
 # DataDoctor
 
-Python 3.10+.
-
-    python -m venv .venv
-    source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
-    pip install -r requirements.txt
-    python app.py
-
-Open http://localhost:8501.
-
-Score = 100 minus capped penalties (rate x weight); the Dashboard lists each rule.
-The weights are a judgement call, not a standard.
+1. Install Python 3.10 or newer.
+2. In this folder run: `pip install -r requirements.txt`
+3. Start the app: `python app.py`
+4. Your browser opens at http://localhost:8501
