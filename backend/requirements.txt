@@ -1,7 +1,0 @@
-fastapi
-uvicorn[standard]
-python-multipart
-pandas>=2.1
-numpy
-scipy
-openpyxl
